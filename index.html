@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Na-Ion Phosphate Cathode Volume Change Predictor</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+:root{--navy:#12284c;--teal:#0e8a8a;--bg:#f6f9fb;--line:#dbe4ea;--ink:#1c2b3a;--warn:#b45309;--err:#b42318}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;min-height:100vh}
+nav{width:230px;background:#fff;border-right:1px solid var(--line);padding:16px 10px;position:sticky;top:0;height:100vh;flex:none}
+nav h1{font-size:15px;color:var(--navy);margin:4px 8px 16px}nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-radius:8px;color:var(--ink);cursor:pointer;font:inherit}
+nav button.on{background:var(--navy);color:#fff}nav button:focus-visible,.btn:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+main{flex:1;padding:24px;max-width:1200px;min-width:0}section{display:none}section.on{display:block}h2{color:var(--navy);margin:0 0 14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.stat b{display:block;font-size:24px;color:var(--teal)}
+label{font-size:13px;color:#4a5b6c;display:block}input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;font:inherit;margin-top:2px;background:#fff}
+.btn{background:var(--teal);color:#fff;border:0;border-radius:8px;padding:9px 16px;font:inherit;cursor:pointer}.btn.sec{background:#fff;color:var(--navy);border:1px solid var(--navy)}.btn.big{font-size:17px;padding:13px 26px;background:var(--navy)}
+.msg{padding:10px 12px;border-radius:8px;margin:8px 0;font-size:14px}.msg.ok{background:#e6f5f3;color:#0b5e5e}.msg.warn{background:#fff4e0;color:var(--warn)}.msg.err{background:#fde8e6;color:var(--err)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{cursor:pointer;background:#f0f5f8;position:sticky;top:0}
+.scroll{overflow:auto;max-height:480px}.drop{border:2px dashed var(--teal);border-radius:12px;padding:30px;text-align:center;color:var(--navy);background:#f1fafa}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px}.row>*{flex:1;min-width:140px}.row .btn{flex:none}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}@keyframes s{to{transform:rotate(360deg)}}
+@media(max-width:800px){body{display:block}nav{width:auto;height:auto;position:static;display:flex;flex-wrap:wrap}nav h1{width:100%}nav button{width:auto}main{padding:12px}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+</style></head><body>
+<nav><h1>Na-Ion Phosphate Cathode<br>Volume Change Predictor</h1><div id="nav"></div></nav>
+<main>
+<section id="overview"><h2>Overview</h2><div class="grid" id="stats"></div>
+<div class="card"><b>Data traceability.</b> Records are never invented. Missing values stay missing, and imputation happens only inside the trained model pipeline. Example records are labelled synthetic and excluded from training by default.</div></section>
+
+<section id="manual"><h2>Manual data entry</h2><div class="card"><form id="mform" onsubmit="return false"></form>
+<div class="row"><button class="btn" onclick="saveRec()">Save record</button><button class="btn sec" onclick="mform.reset()">Clear form</button></div><div id="mmsg"></div></div></section>
+
+<section id="upload"><h2>CSV / Excel upload</h2><div class="card">
+<div class="drop" id="drop">Drop a CSV or Excel file here, or <input type="file" id="file" accept=".csv,.xlsx,.xls" style="width:auto"></div>
+<div class="row" style="margin-top:10px"><a class="btn sec" href="/api/template">Download blank CSV template</a><a class="btn sec" href="/api/sample">Download synthetic sample CSV</a></div></div>
+<div id="stage"></div></section>
+
+<section id="explorer"><h2>Dataset explorer</h2><div class="card"><div class="row" id="filters"></div><div id="count"></div><div class="scroll"><table id="tbl"></table></div>
+<div class="row" style="margin-top:10px"><button class="btn sec" onclick="dl(filtered(),'filtered_dataset.csv')">Export filtered data (CSV)</button></div></div></section>
+
+<section id="cleaning"><h2>Data cleaning and validation</h2><div class="card"><button class="btn" onclick="runClean()">Validate current dataset</button><div id="cleanout"></div></div></section>
+
+<section id="train"><h2>Machine-learning training</h2><div class="card">
+<p>Target: <code>TARGET_Percent_Volume_Change</code>. Validation: grouped K-fold by <code>Series_ID</code>. Models: Random Forest, Extra Trees, Ridge, Gradient Boosting. Not used as features: Row_ID, Comparison_ID, Material_ID, Series_ID, DOI, Validity_Tier, target.</p>
+<label style="display:inline"><input type="checkbox" id="inclex" style="width:auto"> Include synthetic example rows (smoke test only; results are meaningless)</label><br><br>
+<button class="btn" id="trainbtn" onclick="trainModel()">Train and compare models</button><div id="trainout"></div></div></section>
+
+<section id="predict"><h2>Volume change prediction</h2><div class="card"><form id="pform" onsubmit="return false"></form>
+<div class="row"><button class="btn big" onclick="doPredict()">PREDICT VOLUME CHANGE</button></div><div id="pout"></div></div>
+<div class="card"><h3>Prediction history</h3><div class="scroll"><table id="hist"></table></div></div></section>
+
+<section id="results"><h2>Results and visualisations</h2><div class="card"><div class="row">
+<label>Chart<select id="ctype" onchange="drawChart()"></select></label>
+<label>Group / filter by transition metal<select id="cflt" onchange="drawChart()"></select></label></div>
+<div id="plot" style="height:460px"></div><div class="msg warn">Points are experimental observations unless labelled “Model prediction”. Cross-validated predictions and prediction-history points are drawn as diamonds. Feature importance does not prove causation.</div></div>
+<div class="card"><div id="imp" style="height:360px"></div></div></section>
+
+<section id="export"><h2>Export and download</h2><div class="card"><div class="row">
+<a class="btn sec" href="/api/export/dataset.csv">Dataset (CSV)</a><a class="btn sec" href="/api/export/dataset.xlsx">Dataset (Excel)</a>
+<a class="btn sec" href="/api/export/predictions.csv">Predictions (CSV)</a><a class="btn sec" href="/api/export/evaluation.json">Model evaluation (JSON)</a></div>
+<p>Graphs: use the camera icon in each chart’s toolbar to save a PNG. A PDF report is not implemented in this version; use your browser’s Print → Save as PDF on the Results page.</p></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let DATA=[],SCHEMA=[],NUMS=[],MODEL=null,EDIT=null;
+const PAGES=[["overview","Overview"],["manual","Manual data entry"],["upload","CSV upload"],["explorer","Dataset explorer"],["cleaning","Cleaning and validation"],["train","Training"],["predict","Prediction"],["results","Results"],["export","Export"]];
+$("nav").innerHTML=PAGES.map(p=>`<button data-p="${p[0]}">${p[1]}</button>`).join("");
+$("nav").onclick=e=>{const p=e.target.dataset.p;if(p)show(p)};
+function show(p){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==p));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p==p));
+ if(p=="results")drawChart();if(p=="predict")loadHist();if(p=="explorer")drawTable()}
+async function api(u,o){const r=await fetch(u,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||r.statusText);return j}
+const post=(u,b)=>api(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+const msg=(el,t,k)=>$(el).innerHTML=`<div class="msg ${k}">${t}</div>`;
+const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const num=v=>v===null||v===""||v===undefined||isNaN(+v)?null:+v;
+const GROUPS={"A. Material information":["Material_Family","Chemical_Composition_Initial","Transition_Metal","Anion_Category","Material_ID"],
+"B. Crystal structure":["Crystal_System_Initial","Space_Group_Initial","Initial_a_A","Initial_b_A","Initial_c_A","Initial_alpha_deg","Initial_beta_deg","Initial_gamma_deg","Initial_Cell_Volume_A3","Initial_Volume_per_FU_A3","Volume_Basis_of_Target"],
+"C. Electrochemical information":["Initial_Sodium","Final_Sodium","Delta_Sodium","Sodium_Process","Measurement_Class"],
+"D. Experimental source":["Series_ID","Comparison_ID","DOI","Validity_Tier","TARGET_Percent_Volume_Change"]};
+function fld(c,ro){return `<label>${c}<input name="${c}" ${NUMS.includes(c)?'type="number" step="any"':""} ${ro?"readonly":""}></label>`}
+function buildForms(){let h="";for(const[g,cs]of Object.entries(GROUPS))h+=`<h3>${g}</h3><div class="grid">${cs.map(c=>fld(c,c=="Delta_Sodium")).join("")}</div>`;
+ $("mform").innerHTML=h+`<input type="hidden" name="Row_ID">`;
+ const P=["Material_Family","Transition_Metal","Chemical_Composition_Initial","Crystal_System_Initial","Space_Group_Initial","Initial_Sodium","Final_Sodium","Initial_a_A","Initial_b_A","Initial_c_A","Initial_alpha_deg","Initial_beta_deg","Initial_gamma_deg","Initial_Cell_Volume_A3","Initial_Volume_per_FU_A3","Volume_Basis_of_Target","Measurement_Class"];
+ $("pform").innerHTML=`<div class="grid">${P.map(c=>fld(c)).join("")}</div>`;
+ $("mform").oninput=()=>{const f=new FormData($("mform"));const a=num(f.get("Initial_Sodium")),b=num(f.get("Final_Sodium"));
+  if(a!==null&&b!==null){$("mform").Delta_Sodium.value=+(b-a).toFixed(6);$("mform").Sodium_Process.value=b<a?"Extraction":b>a?"Insertion":""}}}
+function formObj(f){return Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v]))}
+async function saveRec(){const o=formObj($("mform"));const w=[];
+ for(const c of["Material_Family","Transition_Metal","Initial_Sodium","Final_Sodium","Series_ID"])if(!o[c])w.push(c+" is missing");
+ if(!o.TARGET_Percent_Volume_Change)w.push("target is missing; record will not be used for training");
+ try{const r=await post("/api/records",o);if(!r.saved)return msg("mmsg","Not saved: "+r.issues.map(i=>i.column+": "+i.message).join("; "),"err");
+  msg("mmsg",`Saved ${r.Row_ID}.`+(w.length?"<br>Check: "+w.join("; "):"")+(r.issues.length?"<br>"+r.issues.map(i=>esc(i.message)).join("; "):""),w.length?"warn":"ok");$("mform").reset();await load()}catch(e){msg("mmsg",e.message,"err")}}
+async function load(){DATA=await api("/api/records");MODEL=await api("/api/model");stats();fillFilters()}
+function stats(){const n=DATA.length,t=DATA.filter(r=>num(r.TARGET_Percent_Volume_Change)!==null).length,s=new Set(DATA.map(r=>r.Series_ID).filter(Boolean)).size;
+ const m=MODEL?`${esc(MODEL.best_model)}<br><small>RMSE ${MODEL.results[MODEL.best_model].RMSE.toFixed(2)} %, v${esc(MODEL.version)}</small>`:"None trained";
+ $("stats").innerHTML=[["Records",n],["With target",t],["Series groups",s],["Best model",m]].map(([a,b])=>`<div class="card stat"><b>${b}</b>${a}</div>`).join("")}
+// upload
+const drop=$("drop");drop.ondragover=e=>{e.preventDefault()};drop.ondrop=e=>{e.preventDefault();stage(e.dataTransfer.files[0])};$("file").onchange=e=>stage(e.target.files[0]);
+let SUG={};
+async function stage(f){const fd=new FormData();fd.append("file",f);try{const r=await api("/api/stage",{method:"POST",body:fd});SUG=r.suggested_mapping;
+ let h=`<div class="card"><p>${r.n_rows} rows, ${r.columns.length} columns. ${r.exact_match?"Columns match the schema.":"Column names differ from the schema: review the mapping."}</p>`;
+ h+=`<div class="grid">${r.columns.map(c=>`<label>${esc(c)}<select data-src="${esc(c)}"><option value="">(keep as extra column)</option>${SCHEMA.map(s=>`<option ${SUG[c]==s?"selected":""}>${s}</option>`).join("")}</select></label>`).join("")}</div>`;
+ if(r.missing_schema_columns.length)h+=`<div class="msg warn">Schema columns absent from file (left empty): ${r.missing_schema_columns.join(", ")}</div>`;
+ h+=`<div class="scroll"><table><tr>${r.columns.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>${r.preview.map(x=>`<tr>${r.columns.map(c=>`<td>${esc(x[c])}</td>`).join("")}</tr>`).join("")}</table></div>
+ <div class="row" style="margin-top:10px"><label>Import mode<select id="imode"><option value="append">Append to existing dataset</option><option value="replace">Replace existing dataset</option></select></label>
+ <button class="btn sec" onclick="imp(false)">Review validation</button><button class="btn" onclick="imp(true)">Import</button></div><div id="irep"></div></div>`;$("stage").innerHTML=h}catch(e){$("stage").innerHTML=`<div class="msg err">${esc(e.message)}</div>`}}
+async function imp(commit){const mapping={};document.querySelectorAll("[data-src]").forEach(s=>mapping[s.dataset.src]=s.value);
+ try{const r=await post("/api/import",{mapping,mode:$("imode").value,commit});
+ let h=`<div class="msg ${r.rejected?"warn":"ok"}">${r.committed?"Imported":"Would import"} ${r.imported}; rejected ${r.rejected}; corrected ${r.corrected.length}; ${r.extra_columns_kept.length} extra columns kept in the file but not in the dataset schema.</div>`;
+ if(r.issues.length)h+=`<div class="scroll"><table><tr><th>Row</th><th>Row_ID</th><th>Type</th><th>Column</th><th>Detail</th></tr>${r.issues.map(i=>`<tr><td>${i.row}</td><td>${esc(i.Row_ID)}</td><td>${i.type}</td><td>${i.column}</td><td>${esc(i.message)}</td></tr>`).join("")}</table></div>`;
+ if(r.rejected)h+=`<button class="btn sec" onclick='dl(${JSON.stringify(r.rejected_rows).replace(/'/g,"&#39;")},"rejected_rows.csv")'>Download rejected rows</button>`;
+ $("irep").innerHTML=h;if(commit)await load()}catch(e){msg("irep",e.message,"err")}}
+// explorer
+const FL=[["Transition_Metal","Transition metal"],["Crystal_System_Initial","Crystal system"],["Material_Family","Material family"],["Sodium_Process","Sodium process"],["Validity_Tier","Validity tier"]];
+function year(r){const m=/(19|20)\d{2}/.exec(r.DOI||"");return m?m[0]:""}
+function fillFilters(){const keep={};document.querySelectorAll("#filters [data-f]").forEach(s=>keep[s.dataset.f]=s.value);
+ $("filters").innerHTML=`<label>Search material<input id="q" oninput="drawTable()"></label>`+[...FL,["__year","Publication year (parsed from DOI)"]].map(([k,l])=>{const vs=[...new Set(DATA.map(r=>k=="__year"?year(r):r[k]).filter(Boolean))].sort();
+  return `<label>${l}<select data-f="${k}" onchange="drawTable()"><option value="">All</option>${vs.map(v=>`<option ${keep[k]==v?"selected":""}>${esc(v)}</option>`).join("")}</select></label>`}).join("");
+ const o=$("cflt");if(o){const v=o.value;o.innerHTML='<option value="">All transition metals</option>'+[...new Set(DATA.map(r=>r.Transition_Metal).filter(Boolean))].sort().map(x=>`<option>${esc(x)}</option>`).join("");o.value=v}drawTable()}
+let SORT=null,ASC=true;
+function filtered(){const q=($("q")?.value||"").toLowerCase();let d=DATA.filter(r=>!q||[r.Material_ID,r.Chemical_Composition_Initial,r.Material_Family].some(x=>(x||"").toLowerCase().includes(q)));
+ document.querySelectorAll("#filters [data-f]").forEach(s=>{if(s.value)d=d.filter(r=>(s.dataset.f=="__year"?year(r):r[s.dataset.f])==s.value)});
+ if(SORT)d=[...d].sort((a,b)=>{const x=num(a[SORT])??a[SORT]??"",y=num(b[SORT])??b[SORT]??"";return(x>y?1:x<y?-1:0)*(ASC?1:-1)});return d}
+function drawTable(){const d=filtered();$("count").innerHTML=`Showing <b>${d.length}</b> of ${DATA.length} records`;
+ $("tbl").innerHTML=`<tr><th></th>${SCHEMA.map(c=>`<th onclick="SORT='${c}';ASC=!ASC;drawTable()">${c}</th>`).join("")}</tr>`+d.slice(0,500).map(r=>`<tr><td><a href="#" onclick="editRec('${esc(r.Row_ID)}');return false">Edit</a> <a href="#" onclick="delRec('${esc(r.Row_ID)}');return false">Delete</a></td>${SCHEMA.map(c=>`<td>${esc(r[c])}</td>`).join("")}</tr>`).join("")+(d.length>500?`<tr><td colspan="99">Showing the first 500 rows; export for the full set.</td></tr>`:"")}
+function editRec(id){const r=DATA.find(x=>x.Row_ID==id);show("manual");for(const[k,v]of Object.entries(r)){const e=$("mform").elements[k];if(e)e.value=v??""}}
+async function delRec(id){if(confirm("Delete record "+id+"?")){await api("/api/records/"+encodeURIComponent(id),{method:"DELETE"});await load()}}
+async function runClean(){const r=await api("/api/validate_current");$("cleanout").innerHTML=r.issues.length?`<div class="msg warn">${r.issues.length} issues in ${r.n_records} records.</div><div class="scroll"><table><tr><th>Row</th><th>Row_ID</th><th>Type</th><th>Column</th><th>Detail</th></tr>${r.issues.map(i=>`<tr><td>${i.row}</td><td>${esc(i.Row_ID)}</td><td>${i.type}</td><td>${i.column}</td><td>${esc(i.message)}</td></tr>`).join("")}</table></div>`:`<div class="msg ok">No issues found in ${r.n_records} records.</div>`}
+// training
+async function trainModel(){const b=$("trainbtn");b.innerHTML='<span class="spin"></span> Training…';b.disabled=true;
+ try{MODEL=await post("/api/train",{include_examples:$("inclex").checked});stats();let h=MODEL.warnings.map(w=>`<div class="msg warn">${esc(w)}</div>`).join("");
+ h+=`<div class="msg ok">Best by grouped-CV RMSE: <b>${esc(MODEL.best_model)}</b> (version ${esc(MODEL.version)}). Mean-predictor baseline RMSE: ${MODEL.baseline_rmse_mean_predictor.toFixed(3)} %.</div>
+ <table><tr><th>Model</th><th>MAE (%)</th><th>RMSE (%)</th><th>R²</th><th>Training records</th><th>Validation groups</th><th>Folds</th></tr>${Object.entries(MODEL.results).map(([k,v])=>`<tr><td>${k}</td><td>${v.MAE.toFixed(3)}</td><td>${v.RMSE.toFixed(3)}</td><td>${v.R2?.toFixed(3)}</td><td>${v.n_train_records}</td><td>${v.n_validation_groups}</td><td>${v.n_folds}</td></tr>`).join("")}</table>
+ <p>A high R² on grouped CV is not proof of reliability for new materials; check the baseline and the number of independent series.</p>`;$("trainout").innerHTML=h}
+ catch(e){msg("trainout",esc(e.message),"err")}b.innerHTML="Train and compare models";b.disabled=false}
+// prediction
+async function doPredict(){const o=formObj($("pform"));try{const r=await post("/api/predict",o);if(r.errors)return msg("pout",r.errors.join(" "),"err");
+ const col=r.prediction>0?"#0e8a8a":"#12284c";let h=r.warnings.map(w=>`<div class="msg warn">${esc(w)}</div>`).join("");
+ h+=`<div class="grid"><div class="card stat"><b>${r.prediction.toFixed(2)} %</b>Predicted volume change (${r.direction})</div><div class="card stat"><b>${r.delta_sodium.toFixed(3)}</b>Δ Na (initial ${o.Initial_Sodium} → final ${o.Final_Sodium})</div>
+ <div class="card stat"><b style="font-size:16px">${esc(r.model)}</b>Model, v${esc(r.model_version)}<br>CV RMSE ${r.validation.RMSE.toFixed(2)} %, MAE ${r.validation.MAE.toFixed(2)} %, R² ${r.validation.R2?.toFixed(2)}, ${r.validation.n_validation_groups} groups</div></div>
+ <div id="gauge" style="height:160px"></div><div class="msg warn">Limitations: the prediction is an estimate from limited experimental data; the cross-validated RMSE above is the typical size of error on unseen series. Nothing is shown as experimental unless supplied by you.</div>`;$("pout").innerHTML=h;
+ const lim=Math.max(10,Math.abs(r.prediction)*1.3);Plotly.newPlot("gauge",[{type:"bar",orientation:"h",x:[r.prediction],y:["Δ V (%)"],marker:{color:col},error_x:{type:"constant",value:r.validation.RMSE,color:"#888"},name:"Model prediction",hovertemplate:"%{x:.2f} % (model prediction ± CV RMSE)<extra></extra>"}],
+ {title:"Model prediction (bar) ± cross-validated RMSE",xaxis:{title:"Volume change (%)",range:[-lim,lim],zeroline:true},margin:{t:40,l:70,b:40}},{displaylogo:false});loadHist();drawImp(r.importance)}catch(e){msg("pout",esc(e.message),"err")}}
+async function loadHist(){const h=await api("/api/history");$("hist").innerHTML=h.length?`<tr>${Object.keys(h[0]).map(k=>`<th>${k}</th>`).join("")}</tr>`+h.map(r=>`<tr>${Object.values(r).map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`).join(""):"<tr><td>No predictions yet.</td></tr>"}
+function drawImp(imp){if(!imp)return;const e=Object.entries(imp).slice(0,12).reverse();Plotly.newPlot("imp",[{type:"bar",orientation:"h",x:e.map(a=>a[1]),y:e.map(a=>a[0]),marker:{color:"#0e8a8a"}}],{title:"Feature importance (tree-based model; association, not causation)",xaxis:{title:"Relative importance (unitless)"},margin:{l:200}},{displaylogo:false})}
+// charts
+const CT={hist:"Distribution of volume changes",dna:"Volume change vs Δ sodium",ina:"Volume change vs initial sodium",vol:"Volume change vs initial cell volume",vfu:"Volume change vs initial volume per FU",
+ tm:"By transition metal (box)",fam:"By material family (box)",cs:"By crystal system (box)",proc:"Extraction vs insertion (box)",heat:"Correlation heatmap",cv:"Cross-validated predicted vs observed"};
+$("ctype").innerHTML=Object.entries(CT).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+const L={margin:{t:50,l:60,r:20,b:60},font:{family:"Segoe UI"}},CFG={displaylogo:false,toImageButtonOptions:{format:"png",scale:2},responsive:true};
+function drawChart(){const t=$("ctype").value,f=$("cflt").value;let d=DATA.filter(r=>num(r.TARGET_Percent_Volume_Change)!==null&&(!f||r.Transition_Metal==f));
+ const Y=d.map(r=>+r.TARGET_Percent_Volume_Change),yl="Volume change (%)";const P=(data,lay)=>Plotly.newPlot("plot",data,{...L,...lay},CFG);
+ if(!d.length&&t!="cv")return $("plot").innerHTML="<p>No experimental records with a target value.</p>";
+ if(t=="hist")return P([{type:"histogram",x:Y,name:"Experimental",marker:{color:"#12284c"}}],{title:CT.hist+" (experimental)",xaxis:{title:yl},yaxis:{title:"Count"}});
+ const sc={dna:["Delta_Sodium","Δ Na (mol per FU)"],ina:["Initial_Sodium","Initial Na content (mol per FU)"],vol:["Initial_Cell_Volume_A3","Initial cell volume (Å³)"],vfu:["Initial_Volume_per_FU_A3","Initial volume per FU (Å³)"]};
+ if(sc[t]){const[c,xl]=sc[t];const pts=d.map(r=>[num(r[c]),+r.TARGET_Percent_Volume_Change,r.Material_ID||r.Row_ID]).filter(p=>p[0]!==null);if(!pts.length)return $("plot").innerHTML="<p>No numeric values for this variable.</p>";
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const tr=[{type:"scatter",mode:"markers",x:xs,y:ys,text:pts.map(p=>p[2]),name:"Experimental",marker:{color:"#12284c"}}];
+  if(xs.length>2){const n=xs.length,mx=xs.reduce((a,b)=>a+b)/n,my=ys.reduce((a,b)=>a+b)/n,sxx=xs.reduce((a,x)=>a+(x-mx)**2,0);if(sxx>0){const b=xs.reduce((a,x,i)=>a+(x-mx)*(ys[i]-my),0)/sxx,a=my-b*mx,x0=Math.min(...xs),x1=Math.max(...xs);
+   tr.push({type:"scatter",mode:"lines",x:[x0,x1],y:[a+b*x0,a+b*x1],name:`Linear fit (slope ${b.toFixed(2)})`,line:{color:"#0e8a8a",dash:"dash"}})}}
+  if(t=="dna")getHistPts().then(h=>{if(h.length)Plotly.addTraces("plot",{type:"scatter",mode:"markers",x:h.map(r=>r.Final_Sodium-r.Initial_Sodium),y:h.map(r=>r.Predicted_Percent_Volume_Change),name:"Model prediction",marker:{symbol:"diamond",size:11,color:"#e07a00"}})});
+  return P(tr,{title:CT[t]+" (experimental)",xaxis:{title:xl},yaxis:{title:yl}})}
+ const g={tm:"Transition_Metal",fam:"Material_Family",cs:"Crystal_System_Initial",proc:"Sodium_Process"};
+ if(g[t]){const keys=[...new Set(d.map(r=>r[g[t]]||"(missing)"))].sort();return P(keys.map(k=>({type:"box",name:k,y:d.filter(r=>(r[g[t]]||"(missing)")==k).map(r=>+r.TARGET_Percent_Volume_Change),boxpoints:"all",jitter:.4})),{title:CT[t]+" (experimental)",yaxis:{title:yl},xaxis:{title:g[t].replace(/_/g," ")},showlegend:false})}
+ if(t=="heat"){const cs=["Initial_a_A","Initial_b_A","Initial_c_A","Initial_Cell_Volume_A3","Initial_Volume_per_FU_A3","Initial_Sodium","Final_Sodium","Delta_Sodium","TARGET_Percent_Volume_Change"];
+  const cor=(a,b)=>{const p=d.map(r=>[num(r[a]),num(r[b])]).filter(q=>q[0]!==null&&q[1]!==null);if(p.length<3)return null;const mx=p.reduce((s,q)=>s+q[0],0)/p.length,my=p.reduce((s,q)=>s+q[1],0)/p.length;
+   const sx=Math.sqrt(p.reduce((s,q)=>s+(q[0]-mx)**2,0)),sy=Math.sqrt(p.reduce((s,q)=>s+(q[1]-my)**2,0));return sx&&sy?p.reduce((s,q)=>s+(q[0]-mx)*(q[1]-my),0)/(sx*sy):null};
+  return P([{type:"heatmap",x:cs,y:cs,z:cs.map(a=>cs.map(b=>cor(a,b))),zmin:-1,zmax:1,colorscale:"RdBu",colorbar:{title:"Pearson r"}}],{title:"Correlation heatmap of numerical variables (pairwise complete)",margin:{l:180,b:160,t:50}})}
+ if(t=="cv"){if(!MODEL)return $("plot").innerHTML="<p>Train a model first.</p>";const o=MODEL.oof,m=Math.min(...o.y,...o.pred),M=Math.max(...o.y,...o.pred);
+  return P([{type:"scatter",mode:"markers",x:o.y,y:o.pred,text:o.series,name:"Cross-validated prediction",marker:{symbol:"diamond",color:"#e07a00"}},{type:"scatter",mode:"lines",x:[m,M],y:[m,M],name:"Ideal",line:{color:"#888",dash:"dot"}}],
+   {title:`Predicted (grouped CV, ${o.model}) vs experimental`,xaxis:{title:"Experimental volume change (%)"},yaxis:{title:"Predicted volume change (%)"}})}}
+const getHistPts=()=>api("/api/history");
+(async()=>{const s=await api("/api/schema");SCHEMA=s.columns;NUMS=s.numeric;buildForms();await load();show("overview");if(MODEL)drawImp(MODEL.importance)})();
+function dl(rows,name){if(!rows.length)return;const ks=Object.keys(rows[0]);const csv=[ks.join(","),...rows.map(r=>ks.map(k=>`"${String(r[k]??"").replace(/"/g,'""')}"`).join(","))].join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=name;a.click()}
+</script></body></html>
